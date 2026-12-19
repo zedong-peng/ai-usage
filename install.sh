@@ -69,7 +69,7 @@ EOF
     launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
     launchctl bootstrap "gui/$(id -u)" "$plist"
     echo "launchd agent $label runs daily at $(printf '%02d:%02d' "$hour" "$minute")"
-    echo "Remove any older ai-usage agent listed here: $(launchctl list | grep -i usage | grep -v "$label" || echo none)"
+    echo "Remove any older ai-usage agent listed here: $(launchctl list | grep -i ai-usage | grep -v "$label" || echo none)"
     ;;
   *)
     echo "No timer for $(uname); run $repo/publish.sh once a day yourself." >&2
