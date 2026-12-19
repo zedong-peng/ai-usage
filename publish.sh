@@ -16,8 +16,9 @@ if [ -f "$remotes" ]; then
   done < "$remotes"
 fi
 git add site/data/hosts
-if git diff --cached --quiet; then echo "no change"; exit 0; fi
-git commit -qm "data: usage $(date +%F)"
+git diff --cached --quiet || git commit -qm "data: usage $(date +%F)"
+# A commit an earlier run could not push goes out with this one.
+if [ -z "$(git log --oneline @{upstream}..)" ]; then echo "no change"; exit 0; fi
 # Another machine may have pushed its own file meanwhile; the files never overlap.
 for _ in 1 2 3; do
   if git pull -q --rebase --autostash && git push -q; then echo "pushed"; exit 0; fi
