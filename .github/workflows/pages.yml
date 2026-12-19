@@ -1,10 +1,14 @@
 # Publishes site/ at https://zedongpeng.com/ai-usage/.
+# Daily after the machines' early-morning runs (04:00 on each machine, Sydney and China time), and
+# when the page or the merge changes. A machine's data push alone does not rebuild the page.
 name: Pages
 
 on:
+  schedule:
+    - cron: "0 21 * * *" # 08:00 in Sydney (07:00 in winter), 05:00 in China
   push:
     branches: [main]
-    paths: [site/**, merge-usage.mjs, .github/workflows/pages.yml]
+    paths: [site/index.html, merge-usage.mjs, pricing.mjs, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -24,7 +28,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Add the machines up
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Price the machines' tokens and add them up
         run: node merge-usage.mjs
       - uses: actions/upload-pages-artifact@v3
         with:

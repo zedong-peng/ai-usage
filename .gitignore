@@ -1,4 +1,5 @@
-node_modules
+# The T3-based exporter's host id, which collect.py reads once to keep this machine's file name.
 state/
 # Built from site/data/hosts by merge-usage.mjs.
 site/data/usage.json
+__pycache__/

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Usage | Zedong Peng</title>
-<meta name="description" content="Daily coding-agent token usage and API-equivalent cost, scanned by T3 Code.">
+<meta name="description" content="Daily coding-agent token usage and API-equivalent cost, by agent and by machine.">
 <link rel="canonical" href="https://zedongpeng.com/ai-usage/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -84,9 +84,10 @@
       <div class="controls">
         <div class="seg" id="period" role="group" aria-label="Period"></div>
         <div class="seg" id="metric" role="group" aria-label="Metric"></div>
+        <div class="seg" id="group" role="group" aria-label="Split by"></div>
       </div>
     </header>
-    <p class="lead">Daily coding-agent token usage and API-equivalent cost, scanned by T3 Code.</p>
+    <p class="lead">Daily coding-agent token usage and API-equivalent cost, read from the agents’ own transcripts on each of my machines.</p>
 
     <section class="top">
       <div class="card">
@@ -96,12 +97,12 @@
         </div>
         <div class="chartbox">
           <h2 id="chart-title">Daily cost</h2>
-          <div class="chart" id="chart"><svg id="svg" role="img" aria-label="Daily usage by agent"></svg><div class="tip" id="tip"></div></div>
+          <div class="chart" id="chart"><svg id="svg" role="img" aria-label="Daily usage"></svg><div class="tip" id="tip"></div></div>
           <ul class="legend small" id="legend"></ul>
         </div>
       </div>
       <div class="provs">
-        <h2 class="narrow">Agents</h2>
+        <h2 class="narrow" id="list-title">Agents</h2>
         <div id="providers"></div>
       </div>
     </section>
@@ -135,14 +136,21 @@ const PROVIDERS = {
   gemini: { label: "Gemini CLI", color: "#b0aea5" },
 };
 const prov = (p) => PROVIDERS[p] ?? { label: p, color: "#b0aea5" };
+// Machines take the site's figure colors in the order the data lists them; the earlier collector's archive is grey.
+const MACHINE_COLORS = ["#6a9bcc", "#c6613f", "#788c5d", "#d9a13f", "#8a6fbf", "#4f9e93"];
+const ARCHIVE = "archive";
+const machine = (k) => k === ARCHIVE
+  ? { label: "Earlier collector", color: "#b0aea5" }
+  : { label: DATA.machineInfo.get(k)?.label ?? k, color: DATA.machineInfo.get(k)?.color ?? "#b0aea5" };
 const PERIODS = [["7d", 7], ["30d", 30], ["90d", 90], ["All", 0]];
 const METRICS = [["Cost", "cost"], ["Tokens", "tokens"]];
+const GROUPS = [["Agents", "agent"], ["Machines", "machine"]];
 
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
-const state = { days: Number(store.get("usage.days", 30)), metric: store.get("usage.metric", "cost") };
+const state = { days: Number(store.get("usage.days", 30)), metric: store.get("usage.metric", "cost"), group: store.get("usage.group", "agent") };
 
 const usd = (n) => n >= 1000 ? "$" + n.toLocaleString("en-US", { maximumFractionDigits: 0 })
   : "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -178,18 +186,21 @@ function render() {
   const rows = all.filter((b) => b.day >= firstDay && b.day <= lastDay).map((b) => ({ ...b, tokens: total(b.totals) }));
 
   const sum = { cost: 0, tokens: 0, sessions: 0, cached: 0, uncached: 0, write: 0, output: 0, savings: 0 };
+  const byMachines = state.group === "machine";
+  const groupOf = byMachines ? (b) => b.machine ?? ARCHIVE : (b) => b.provider;
+  const look = byMachines ? machine : prov;
   const byProv = new Map(), byModel = new Map(), byDay = new Map();
   for (const b of rows) {
     sum.cost += b.costUsd; sum.tokens += b.tokens; sum.sessions += b.sessions;
     sum.cached += b.totals.cachedInputTokens; sum.uncached += b.totals.uncachedInputTokens;
     sum.write += b.totals.cacheCreationTokens; sum.output += b.totals.outputTokens; sum.savings += b.cacheSavingsUsd;
-    const p = byProv.get(b.provider) ?? { cost: 0, tokens: 0, sessions: 0 };
-    p.cost += b.costUsd; p.tokens += b.tokens; p.sessions += b.sessions; byProv.set(b.provider, p);
+    const g = groupOf(b), p = byProv.get(g) ?? { cost: 0, tokens: 0, sessions: 0 };
+    p.cost += b.costUsd; p.tokens += b.tokens; p.sessions += b.sessions; byProv.set(g, p);
     const mk = b.provider + "\0" + b.model;
     const m = byModel.get(mk) ?? { provider: b.provider, model: b.model, cost: 0, tokens: 0 };
     m.cost += b.costUsd; m.tokens += b.tokens; byModel.set(mk, m);
     const d = byDay.get(b.day) ?? new Map();
-    d.set(b.provider, (d.get(b.provider) ?? 0) + value(b)); byDay.set(b.day, d);
+    d.set(g, (d.get(g) ?? 0) + value(b)); byDay.set(b.day, d);
   }
   const key = state.metric === "cost" ? "cost" : "tokens";
 
@@ -206,19 +217,20 @@ function render() {
     const share = sum[key] ? t[key] / sum[key] : 0;
     pBox.append(el("div", { class: "prov" },
       el("div", { class: "prov-row" },
-        el("span", { class: "prov-name" }, el("span", { class: "dot", style: `background:${prov(p).color}` }),
-          el("span", {}, prov(p).label), el("span", { class: "small num sess" }, sessions(t.sessions))),
+        el("span", { class: "prov-name" }, el("span", { class: "dot", style: `background:${look(p).color}` }),
+          el("span", {}, look(p).label), el("span", { class: "small num sess" }, sessions(t.sessions))),
         el("span", { class: "num val" }, fmt(t[key]))),
-      el("div", { class: "bar" }, el("span", { style: `width:${share * 100}%;background:${prov(p).color}` })),
+      el("div", { class: "bar" }, el("span", { style: `width:${share * 100}%;background:${look(p).color}` })),
       el("div", { class: "small num" }, state.metric === "cost"
         ? `${pct(share)} of cost · ${tok(t.tokens)} tokens` : `${pct(share)} of tokens · ${usd(t.cost)}`)));
   }
   document.getElementById("legend").replaceChildren(...provs.map(([p]) =>
-    el("li", {}, el("span", { class: "dot", style: `background:${prov(p).color}` }), prov(p).label)));
+    el("li", {}, el("span", { class: "dot", style: `background:${look(p).color}` }), look(p).label)));
+  document.getElementById("list-title").textContent = byMachines ? "Machines" : "Agents";
 
   document.getElementById("chart-title").textContent = state.metric === "cost" ? "Daily cost" : "Daily processed tokens";
   const days = []; for (let d = firstDay; d <= lastDay; d = addDays(d, 1)) days.push(d);
-  drawChart(days, byDay, provs.map(([p]) => p));
+  drawChart(days, byDay, provs.map(([p]) => p), look);
 
   const totals = [["Processed tokens", tok(sum.tokens)], ["Cached input", tok(sum.cached)],
     ["Uncached input", tok(sum.uncached + sum.write)], ["Output", tok(sum.output)], ["Cache savings", usd(sum.savings)]];
@@ -234,11 +246,11 @@ function render() {
     el("td", { class: "r small num" }, state.metric === "cost" ? tok(m.tokens) : usd(m.cost)),
     el("td", { class: "r num", style: "font-weight:500" }, fmt(m[key])))));
 
-  for (const [id, opts, cur] of [["period", PERIODS, state.days], ["metric", METRICS, state.metric]])
+  for (const [id, opts, cur] of [["period", PERIODS, state.days], ["metric", METRICS, state.metric], ["group", GROUPS, state.group]])
     for (const b of document.getElementById(id).children) b.setAttribute("aria-pressed", String(b.dataset.v === String(cur)));
 }
 
-function drawChart(days, byDay, order) {
+function drawChart(days, byDay, order, look) {
   const svg = document.getElementById("svg"), tip = document.getElementById("tip");
   const W = svg.clientWidth || 600, H = svg.clientHeight || 260, wide = W >= 520, padL = wide ? 60 : 0, padB = 28, padT = 8;
   const totals = days.map((d) => [...(byDay.get(d)?.values() ?? [])].reduce((a, b) => a + b, 0));
@@ -266,7 +278,7 @@ function drawChart(days, byDay, order) {
     let acc = 0;
     for (const p of [...order].reverse()) {
       const v = byDay.get(d)?.get(p) ?? 0; if (!v) continue;
-      svg.append(make("rect", { x, y: y(acc + v), width: w, height: Math.max(0.5, y(acc) - y(acc + v)), rx: Math.min(2, w / 3), style: `fill:${prov(p).color}` }));
+      svg.append(make("rect", { x, y: y(acc + v), width: w, height: Math.max(0.5, y(acc) - y(acc + v)), rx: Math.min(2, w / 3), style: `fill:${look(p).color}` }));
       acc += v;
     }
     const hit = make("rect", { x: padL + i * bw, y: padT, width: bw, height: H - padB - padT, fill: "transparent" });
@@ -276,7 +288,7 @@ function drawChart(days, byDay, order) {
         el("span", {}, new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })),
         el("span", { class: "num" }, fmt(totals[i]))),
         ...order.filter((p) => dayMap.get(p)).map((p) => el("div", { class: "r" },
-          el("span", { class: "prov-name" }, el("span", { class: "dot", style: `background:${prov(p).color}` }), prov(p).label),
+          el("span", { class: "prov-name" }, el("span", { class: "dot", style: `background:${look(p).color}` }), look(p).label),
           el("span", { class: "num muted" }, fmt(dayMap.get(p))))));
       tip.style.display = "block";
       const box = svg.getBoundingClientRect(), cx = ((padL + (i + 0.5) * bw) / W) * box.width;
@@ -294,7 +306,7 @@ function niceStep(raw) {
   return 10 * mag;
 }
 
-for (const [id, opts, k] of [["period", PERIODS, "days"], ["metric", METRICS, "metric"]]) {
+for (const [id, opts, k] of [["period", PERIODS, "days"], ["metric", METRICS, "metric"], ["group", GROUPS, "group"]]) {
   const box = document.getElementById(id);
   for (const [label, v] of opts) {
     const b = el("button", { type: "button", "data-v": String(v) }, label);
@@ -305,15 +317,18 @@ for (const [id, opts, k] of [["period", PERIODS, "days"], ["metric", METRICS, "m
 
 fetch("data/usage.json", { cache: "no-cache" }).then((r) => r.json()).then((data) => {
   data.today = new Date(data.updatedAt).toLocaleDateString("en-CA", { timeZone: data.timeZone });
+  data.machineInfo = new Map(data.machines.map((m, i) =>
+    [m.key, { label: m.alias ?? m.key, color: MACHINE_COLORS[i % MACHINE_COLORS.length] }]));
   DATA = data;
-  const first = data.buckets[0]?.day;
+  const first = data.buckets[0]?.day, n = data.machines.length;
   document.getElementById("footer").innerHTML =
     `Updated ${new Date(data.updatedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} · ` +
-    `history since ${first ?? "—"} · days in ${data.timeZone} · ${data.machines ?? 1} machine${(data.machines ?? 1) === 1 ? "" : "s"}. ` +
-    (data.archivedUntil ? `Days up to ${data.archivedUntil} are an archive from an earlier collector, which covered three machines and priced tokens with its own table. ` : "") +
+    `history since ${first ?? "—"} · days in ${data.timeZone} · ${n} machine${n === 1 ? "" : "s"}. ` +
+    (data.archivedUntil ? `Days up to ${data.archivedUntil} are an archive from an earlier collector, which covered ${data.archiveMachines ?? "three"} machines and priced tokens with its own table. ` : "") +
+    `Each machine counts its agents’ transcripts once a day, deduplicated as ` +
+    `<a href="https://github.com/pingdotgg/t3code">T3 Code</a>’s usage reader does. ` +
     `Costs are API list-price equivalents from ` +
-    `<a href="https://github.com/BerriAI/litellm">LiteLLM</a> rates, not what a subscription actually bills. ` +
-    `Scanned with <a href="https://github.com/pingdotgg/t3code">T3 Code</a>'s usage reader. ` +
+    `<a href="https://github.com/BerriAI/litellm">LiteLLM</a> rates, priced when the page is built, not what a subscription actually bills. ` +
     `<a href="https://github.com/zedong-peng/ai-usage">Source</a>.`;
   render();
   addEventListener("resize", () => render());
