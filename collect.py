@@ -26,10 +26,12 @@ import os
 import re
 import secrets
 import sqlite3
+import subprocess
 import sys
 from zoneinfo import ZoneInfo
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+# Fed over ssh on stdin (collect.py --remote), the script has no file of its own.
+HERE = os.path.dirname(os.path.abspath(globals().get("__file__", "collect.py")))
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "ai-usage")
 # T3 Code's own state folder, where it keeps Antigravity profiles and sampled Codex usage.
@@ -1590,17 +1592,38 @@ def machine(alias=None, save=True):
     return key, os.environ.get("AI_USAGE_ALIAS") or cfg.get("alias") or key
 
 
+def remote_buckets(target, python, since_day, tz_name):
+    """Runs this script on another machine over ssh and returns its fresh buckets. Nothing is
+    installed there and nothing is written: the script goes in on stdin, the counts come out on stdout."""
+    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", target,
+           python, "-", "--out", "-", "--tz", tz_name, "--since", since_day or "all"]
+    with open(os.path.join(HERE, "collect.py"), "rb") as script:
+        run = subprocess.run(cmd, stdin=script, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if run.returncode:
+        sys.exit("%s: %s" % (target, run.stderr.decode(errors="replace").strip()[-400:]))
+    return json.loads(run.stdout)["buckets"]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--since", help="first day to rescan (YYYY-MM-DD), or 'all'")
     ap.add_argument("--tz", default=os.environ.get("USAGE_TZ", "Australia/Sydney"))
     ap.add_argument("--alias", help="save the name the page shows for this machine, then exit")
-    ap.add_argument("--out", help="write here instead of site/data/hosts/<key>.json, without merging")
+    ap.add_argument("--out", help="write here, or to stdout with '-', instead of site/data/hosts/<key>.json, without merging")
     ap.add_argument("--until-ms", type=float, help="ignore records after this time (for comparisons)")
+    ap.add_argument("--remote", metavar="SSH_TARGET", help="count another machine's usage over ssh instead of this one's")
+    ap.add_argument("--name", help="with --remote: the name the page shows for that machine")
+    ap.add_argument("--python", default="python3", help="with --remote: its Python, 3.9 or later")
     args = ap.parse_args(argv)
 
-    # A run that writes elsewhere (--out) is a comparison, and leaves the config alone.
-    key, alias = machine(args.alias, save=not args.out)
+    if args.remote:
+        if not args.name:
+            sys.exit("--remote needs --name")
+        # A machine counted over ssh keeps no config; its file's name follows from its name.
+        key, alias = hashlib.sha256(("remote:" + args.name).encode()).hexdigest()[:8], args.name
+    else:
+        # A run that writes elsewhere (--out) is a comparison, and leaves the config alone.
+        key, alias = machine(args.alias, save=not args.out)
     if args.alias:
         print("%s is shown as %s (%s)" % (key, alias, CONFIG), file=sys.stderr)
         return
@@ -1628,7 +1651,10 @@ def main(argv=None):
     else:
         since_ms = 0
 
-    fresh = aggregate(list(sources(since_ms)), tz, args.until_ms)
+    if args.remote:
+        fresh = remote_buckets(args.remote, args.python, since_day, args.tz)
+    else:
+        fresh = aggregate(list(sources(since_ms)), tz, args.until_ms)
     if since_day:
         fresh = [b for b in fresh if b["day"] >= since_day]
     kept = [b for b in (previous or {}).get("buckets", []) if since_day and b["day"] < since_day]
@@ -1636,6 +1662,9 @@ def main(argv=None):
     doc = {"version": 2, "alias": alias,
            "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
            "timeZone": args.tz, "buckets": buckets}
+    if args.out == "-":
+        json.dump(doc, sys.stdout, separators=(",", ":"), ensure_ascii=False)
+        return
     out = args.out or path
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     tmp = out + ".tmp"
@@ -1643,7 +1672,7 @@ def main(argv=None):
         json.dump(doc, fh, separators=(",", ":"), ensure_ascii=False)
         fh.write("\n")
     os.replace(tmp, out)
-    print("%d fresh + %d kept buckets since %s" % (len(fresh), len(kept), since_day or "the start"), file=sys.stderr)
+    print("%s: %d fresh + %d kept buckets since %s" % (alias, len(fresh), len(kept), since_day or "the start"), file=sys.stderr)
     print(out)
 
 

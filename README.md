@@ -3,8 +3,7 @@
 My coding-agent usage (Claude Code, Codex, Antigravity, OpenCode, Grok Build, Pi, …), by agent and by
 machine, published at <https://zedongpeng.com/ai-usage/>.
 
-Each machine counts its own agents' tokens once a day and pushes them here; GitHub prices them and
-builds the page.
+Once a day, each machine's tokens are counted and pushed here; GitHub prices them and builds the page.
 
 - `collect.py` reads this machine's agent transcripts (`~/.claude/projects`, `~/.codex/sessions`,
   Antigravity's and OpenCode's databases, …) and writes its file, `site/data/hosts/<key>.json`: tokens
@@ -25,12 +24,20 @@ builds the page.
   2 November 2026, three machines). The merge takes every day up to its `untilDay` from the
   archive and every later day from the machines' files, so no day is counted twice. Buckets written
   by the T3-based exporter this replaced (to 19 November 2026) keep the cost it computed.
-- `publish.sh` runs `collect.py`, then commits and pushes this machine's file when it changed.
+- `publish.sh` runs `collect.py` for this machine and for each machine listed in
+  `~/.config/ai-usage/remotes`, then commits and pushes the files that changed. A listed machine is
+  counted over ssh (`collect.py --remote`): the script goes in on stdin and the counts come back on
+  stdout, so nothing is installed there and it needs no GitHub access, only Python 3.9 or later. A
+  machine that does not answer is skipped, and the next run that reaches it rescans from its last
+  counted day.
 - `.github/workflows/pages.yml` builds and deploys `site/` every morning after the machines' runs,
   and when the page or the merge changes.
 
-To add a machine, clone this repo there and run `./install.sh <name>`. It saves the name and
-installs a daily timer (systemd on Linux, launchd on macOS) that runs `publish.sh` at 04:00. The key
-and name live in `~/.config/ai-usage/config`.
+To add a machine that the publishing machine can reach over ssh, add a line to that machine's
+`~/.config/ai-usage/remotes`: `<name> <ssh target> [python]`. Its file's key follows from its name.
+
+To make a machine publish itself, clone this repo there and run `./install.sh <name>`. It saves the
+name and installs a daily timer (systemd on Linux, launchd on macOS) that runs `publish.sh` at 04:00.
+The key and name live in `~/.config/ai-usage/config`.
 
 Costs are API list-price equivalents, not what a subscription bills.
