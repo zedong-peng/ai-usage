@@ -80,10 +80,14 @@
   <div class="wide usage">
     <header class="page-head">
       <div class="post-meta">
-        <p class="eyebrow"><a href="https://zedongpeng.com/blog/category/engineering/">Engineering</a> · Oct 21, 2026</p>
+        <p class="eyebrow"><a href="https://zedongpeng.com/life/">Life</a> · <span data-zh="2026年10月21日">Oct 21, 2026</span></p>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-lang="en" lang="en">EN</button>
+          <button type="button" data-lang="zh" lang="zh-CN">中文</button>
+        </div>
       </div>
       <div class="u-head">
-        <h1>Agent usage</h1>
+        <h1 data-zh="我用了多少 AI">Agent usage</h1>
         <div class="controls">
           <div class="seg" id="period" role="group" aria-label="Period"></div>
           <div class="seg" id="metric" role="group" aria-label="Metric"></div>
@@ -91,7 +95,7 @@
         </div>
       </div>
     </header>
-    <p class="lead">Daily coding-agent token usage and API-equivalent cost, read from the agents’ own transcripts on each of my machines.</p>
+    <p class="lead" data-zh="每天用编程智能体花掉的 token，和按 API 价格折算的费用，从我每台机器上智能体自己的记录里读出来。">Daily coding-agent token usage and API-equivalent cost, read from the agents’ own transcripts on each of my machines.</p>
 
     <section class="top">
       <div class="card">
@@ -112,12 +116,12 @@
     </section>
 
     <section>
-      <h2>Totals</h2>
+      <h2 data-zh="合计">Totals</h2>
       <div class="totals" id="totals"></div>
     </section>
 
     <section>
-      <h2>By model</h2>
+      <h2 data-zh="按模型">By model</h2>
       <table><tbody id="models"></tbody></table>
     </section>
 
@@ -128,6 +132,10 @@
 
 <script>
 // One hue per agent, in a fixed order. Claude Code takes the site's accent; the rest are checked against it and the page background.
+// English or Chinese: the switch in the head. The choice is shared with the site's experiment pages.
+let LANG = "en";
+const t = (en, zh) => LANG === "zh" ? zh : en;
+const locale = () => t("en-US", "zh-CN");
 const PROVIDERS = {
   claude: { label: "Claude Code", color: "#d97757" },
   codex: { label: "Codex", color: "#2a78d6" },
@@ -144,11 +152,11 @@ const prov = (p) => PROVIDERS[p] ?? { label: p, color: "#b0aea5" };
 const MACHINE_COLORS = ["#6a9bcc", "#c6613f", "#788c5d", "#d9a13f", "#8a6fbf", "#4f9e93"];
 const ARCHIVE = "archive";
 const machine = (k) => k === ARCHIVE
-  ? { label: "Earlier collector", color: "#b0aea5" }
+  ? { label: t("Earlier collector", "旧版统计"), color: "#b0aea5" }
   : { label: DATA.machineInfo.get(k)?.label ?? k, color: DATA.machineInfo.get(k)?.color ?? "#b0aea5" };
-const PERIODS = [["7d", 7], ["30d", 30], ["90d", 90], ["All", 0]];
-const METRICS = [["Cost", "cost"], ["Tokens", "tokens"]];
-const GROUPS = [["Agents", "agent"], ["Machines", "machine"]];
+const PERIODS = [["7d", 7], ["30d", 30], ["90d", 90], ["All", 0, "全部"]];
+const METRICS = [["Cost", "cost", "费用"], ["Tokens", "tokens", "Token"]];
+const GROUPS = [["Agents", "agent", "智能体"], ["Machines", "machine", "机器"]];
 
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
@@ -211,33 +219,34 @@ function render() {
   document.getElementById("headline").textContent = fmt(sum[key]);
   // The earlier collector did not record sessions, so a period that reaches into the archive shows none.
   const counted = !rows.some((b) => b.costSource === "archive");
-  const sessions = (n) => counted ? `${n.toLocaleString("en-US")} sessions` : "";
+  const sessions = (n) => counted ? t(`${n.toLocaleString("en-US")} sessions`, `${n.toLocaleString("en-US")} 个会话`) : "";
   document.getElementById("subline").textContent =
-    [sessions(sum.sessions), state.metric === "cost" ? "API-equivalent estimate" : ""].filter(Boolean).join(" · ");
+    [sessions(sum.sessions), state.metric === "cost" ? t("API-equivalent estimate", "按 API 价格估算") : ""].filter(Boolean).join(" · ");
 
   const provs = [...byProv.entries()].sort((a, b) => b[1][key] - a[1][key]);
   const pBox = document.getElementById("providers"); pBox.replaceChildren();
-  for (const [p, t] of provs) {
-    const share = sum[key] ? t[key] / sum[key] : 0;
+  for (const [p, u] of provs) {
+    const share = sum[key] ? u[key] / sum[key] : 0;
     pBox.append(el("div", { class: "prov" },
       el("div", { class: "prov-row" },
         el("span", { class: "prov-name" }, el("span", { class: "dot", style: `background:${look(p).color}` }),
-          el("span", {}, look(p).label), el("span", { class: "small num sess" }, sessions(t.sessions))),
-        el("span", { class: "num val" }, fmt(t[key]))),
+          el("span", {}, look(p).label), el("span", { class: "small num sess" }, sessions(u.sessions))),
+        el("span", { class: "num val" }, fmt(u[key]))),
       el("div", { class: "bar" }, el("span", { style: `width:${share * 100}%;background:${look(p).color}` })),
       el("div", { class: "small num" }, state.metric === "cost"
-        ? `${pct(share)} of cost · ${tok(t.tokens)} tokens` : `${pct(share)} of tokens · ${usd(t.cost)}`)));
+        ? t(`${pct(share)} of cost · ${tok(u.tokens)} tokens`, `占费用 ${pct(share)} · ${tok(u.tokens)} token`)
+        : t(`${pct(share)} of tokens · ${usd(u.cost)}`, `占 token ${pct(share)} · ${usd(u.cost)}`))));
   }
   document.getElementById("legend").replaceChildren(...provs.map(([p]) =>
     el("li", {}, el("span", { class: "dot", style: `background:${look(p).color}` }), look(p).label)));
-  document.getElementById("list-title").textContent = byMachines ? "Machines" : "Agents";
+  document.getElementById("list-title").textContent = byMachines ? t("Machines", "机器") : t("Agents", "智能体");
 
-  document.getElementById("chart-title").textContent = state.metric === "cost" ? "Daily cost" : "Daily processed tokens";
+  document.getElementById("chart-title").textContent = state.metric === "cost" ? t("Daily cost", "每天的费用") : t("Daily processed tokens", "每天处理的 token");
   const days = []; for (let d = firstDay; d <= lastDay; d = addDays(d, 1)) days.push(d);
   drawChart(days, byDay, provs.map(([p]) => p), look);
 
-  const totals = [["Processed tokens", tok(sum.tokens)], ["Cached input", tok(sum.cached)],
-    ["Uncached input", tok(sum.uncached + sum.write)], ["Output", tok(sum.output)], ["Cache savings", usd(sum.savings)]];
+  const totals = [[t("Processed tokens", "处理的 token"), tok(sum.tokens)], [t("Cached input", "缓存输入"), tok(sum.cached)],
+    [t("Uncached input", "未缓存输入"), tok(sum.uncached + sum.write)], [t("Output", "输出"), tok(sum.output)], [t("Cache savings", "缓存省下"), usd(sum.savings)]];
   document.getElementById("totals").replaceChildren(...totals.map(([l, v]) =>
     el("div", { class: "stat" }, el("div", { class: "small" }, l), el("div", { class: "v num" }, v))));
 
@@ -274,7 +283,7 @@ function drawChart(days, byDay, order, look) {
   for (const [i, anchor] of marks) {
     const x = anchor === "start" ? padL : anchor === "end" ? W : padL + (i + 0.5) * bw;
     const t = make("text", { x, y: H - 6, "text-anchor": anchor });
-    t.textContent = new Date(days[i] + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+    t.textContent = new Date(days[i] + "T00:00:00Z").toLocaleDateString(locale(), { month: "short", day: "numeric", timeZone: "UTC" });
     svg.append(t);
   }
   days.forEach((d, i) => {
@@ -289,7 +298,7 @@ function drawChart(days, byDay, order, look) {
     hit.addEventListener("pointerenter", () => {
       const dayMap = byDay.get(d) ?? new Map();
       tip.replaceChildren(el("div", { class: "r", style: "margin-bottom:4px;font-weight:600" },
-        el("span", {}, new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })),
+        el("span", {}, new Date(d + "T00:00:00Z").toLocaleDateString(locale(), { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })),
         el("span", { class: "num" }, fmt(totals[i]))),
         ...order.filter((p) => dayMap.get(p)).map((p) => el("div", { class: "r" },
           el("span", { class: "prov-name" }, el("span", { class: "dot", style: `background:${look(p).color}` }), look(p).label),
@@ -312,8 +321,8 @@ function niceStep(raw) {
 
 for (const [id, opts, k] of [["period", PERIODS, "days"], ["metric", METRICS, "metric"], ["group", GROUPS, "group"]]) {
   const box = document.getElementById(id);
-  for (const [label, v] of opts) {
-    const b = el("button", { type: "button", "data-v": String(v) }, label);
+  for (const [label, v, zh] of opts) {
+    const b = el("button", { type: "button", "data-v": String(v), ...(zh && { "data-zh": zh }) }, label);
     b.addEventListener("click", () => { state[k] = k === "days" ? Number(v) : v; store.set("usage." + k, String(v)); render(); });
     box.append(b);
   }
@@ -324,19 +333,38 @@ fetch("data/usage.json", { cache: "no-cache" }).then((r) => r.json()).then((data
   data.machineInfo = new Map(data.machines.map((m, i) =>
     [m.key, { label: m.alias ?? m.key, color: MACHINE_COLORS[i % MACHINE_COLORS.length] }]));
   DATA = data;
-  const first = data.buckets[0]?.day, n = data.machines.length;
-  document.getElementById("footer").innerHTML =
-    `Updated ${new Date(data.updatedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} · ` +
-    `history since ${first ?? "—"} · days in ${data.timeZone} · ${n} machine${n === 1 ? "" : "s"}. ` +
-    (data.archivedUntil ? `Days up to ${data.archivedUntil} are an archive from an earlier collector, which covered ${data.archiveMachines ?? "three"} machines and priced tokens with its own table. ` : "") +
-    `Each machine counts its agents’ transcripts once a day, deduplicated as ` +
-    `<a href="https://github.com/pingdotgg/t3code">T3 Code</a>’s usage reader does. ` +
-    `Costs are API list-price equivalents from ` +
-    `<a href="https://github.com/BerriAI/litellm">LiteLLM</a> rates, priced when the page is built, not what a subscription actually bills. ` +
-    `<a href="https://github.com/zedong-peng/ai-usage">Source</a>.`;
-  render();
+  setLang(LANG);
   addEventListener("resize", () => render());
 });
+
+function footer() {
+  const data = DATA, first = data.buckets[0]?.day ?? "—", n = data.machines.length, m = data.archiveMachines;
+  const updated = new Date(data.updatedAt).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+  const a = (url, text) => `<a href="${url}">${text}</a>`;
+  const t3 = a("https://github.com/pingdotgg/t3code", "T3 Code"), litellm = a("https://github.com/BerriAI/litellm", "LiteLLM");
+  document.getElementById("footer").innerHTML = LANG === "zh"
+    ? `更新于 ${updated} · 记录从 ${first} 开始 · 日期按 ${data.timeZone} 算 · ${n} 台机器。` +
+      (data.archivedUntil ? `${data.archivedUntil} 及以前的数据来自旧版统计，当时有 ${m ?? "三"} 台机器，token 按它自己的价格表算。` : "") +
+      `每台机器每天统计一次智能体的记录，去重方法和 ${t3} 的用量统计一样。` +
+      `费用按 ${litellm} 的 API 标价在生成页面时折算，不是订阅实际付的钱。${a("https://github.com/zedong-peng/ai-usage", "源码")}。`
+    : `Updated ${updated} · history since ${first} · days in ${data.timeZone} · ${n} machine${n === 1 ? "" : "s"}. ` +
+      (data.archivedUntil ? `Days up to ${data.archivedUntil} are an archive from an earlier collector, which covered ${m ?? "three"} machines and priced tokens with its own table. ` : "") +
+      `Each machine counts its agents’ transcripts once a day, deduplicated as ${t3}’s usage reader does. ` +
+      `Costs are API list-price equivalents from ${litellm} rates, priced when the page is built, not what a subscription actually bills. ` +
+      `${a("https://github.com/zedong-peng/ai-usage", "Source")}.`;
+}
+
+function setLang(lang) {
+  LANG = lang;
+  document.documentElement.lang = t("en", "zh-CN");
+  for (const b of document.querySelectorAll(".lang-switch button")) b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+  for (const e of document.querySelectorAll("[data-zh]")) { e.dataset.en ??= e.textContent; e.textContent = e.dataset[lang]; }
+  if (DATA) { footer(); render(); }
+}
+for (const b of document.querySelectorAll(".lang-switch button"))
+  b.addEventListener("click", () => { store.set("experiment-lang", b.dataset.lang); setLang(b.dataset.lang); });
+const asked = new URLSearchParams(location.search).get("lang") ?? store.get("experiment-lang", "en");
+setLang(asked === "zh" ? "zh" : "en");
 </script>
 </body>
 </html>
